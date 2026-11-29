@@ -338,7 +338,16 @@ def main():
     game = Game(client, ident)
     best = (0, 0)
     for i in range(1, args.runs + 1):
-        s, obs = play_run(game, args, i)
+        try:
+            s, obs = play_run(game, args, i)
+        except (MCPError, OSError) as e:
+            print(f"run {i}: server error, skipping to the next run: {e}", flush=True)
+            time.sleep(5)
+            try:
+                client.initialize()
+            except Exception as e2:
+                print("reconnect failed:", e2, flush=True)
+            continue
         best = max(best, (s["best_level"], s["final_score"] or 0))
         with open(os.path.join(COACH, "runs.jsonl"), "a") as f:
             f.write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S"), "run": i, "level": s["best_level"],
