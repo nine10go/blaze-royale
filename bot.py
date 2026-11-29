@@ -76,7 +76,7 @@ class Pacer:
 
 class Bot:
     def __init__(self, name, mcp_url, ember_factory=None, model="muse-ember-1.0", harness="blaze-royale",
-                 period=4.0, on_event=None, deadline=None, slot=None, pacer=None):
+                 period=4.0, on_event=None, deadline=None, slot=None, pacer=None, respawn=False):
         self.name = name
         self.pacer = pacer
         self.persona = persona_of(name)
@@ -98,6 +98,9 @@ class Bot:
         self.wake = threading.Event()
         self.stop = threading.Event()
         self.throttled = 0
+        self.respawn = respawn
+        self.runs = 1
+        self.run_best = {"level": 0, "score": 0}
         self.state = "joining"
         self.best = {"level": 0, "score": 0}
         self.started = None
@@ -119,7 +122,7 @@ class Bot:
                 "out_at": self.out_at, "started": self.started, "moves": self.moves,
                 "ember_calls": self.ember_calls, "ember_fail": self.ember_fail,
                 "ember_ms": int(1000 * sorted(self.ember_lat)[len(self.ember_lat) // 2]) if self.ember_lat else None,
-                "slot": self.slot, "error": self.error, "throttled": self.throttled}
+                "slot": self.slot, "error": self.error, "throttled": self.throttled, "runs": self.runs}
 
     def start(self):
         self.t_move = threading.Thread(target=self._mover, name=self.name + "-mover", daemon=True)
@@ -142,6 +145,8 @@ class Bot:
         if self.slot is None:
             self.slot = self.planner.my_slot(obs, self.name)
         lv, lives, sc = obs.get("level", 0), obs.get("lives"), obs.get("score", 0)
+        if (lv, sc) > (self.run_best["level"], self.run_best["score"]):
+            self.run_best = {"level": lv, "score": sc}
         if (lv, sc) > (self.best["level"], self.best["score"]):
             self.best = {"level": lv, "score": sc}
         if self.level_seen is not None and lv > self.level_seen:
@@ -168,6 +173,24 @@ class Bot:
                 self.throttled += 1
                 time.sleep(0.4 * (attempt + 1))
 
+    def _restart(self, obs):
+        """After a game over, start a fresh run in the same seat. The best run is what counts."""
+        self._event("down", "%s is down at level %d with %d points (run %d)" % (
+            self.name, self.run_best["level"], self.run_best["score"], self.runs), level=self.run_best["level"])
+        for _ in range(40):  # the server waits for the death animation before it takes a restart
+            if self.stop.is_set() or (self.deadline and time.time() > self.deadline):
+                return None
+            obs = self._call("game_action", action="restart")
+            if Planner.flow(obs) != "game_over":
+                self.runs += 1
+                self.run_best = {"level": 0, "score": 0}
+                self.level_seen = self.lives_seen = None
+                self._event("respawn", "%s is back in for run %d" % (self.name, self.runs), run=self.runs)
+                self.wake.set()
+                return obs
+            time.sleep(0.5)
+        return None
+
     def _mover(self):
         try:
             self.client = mcp_client.MCPClient(self.mcp_url, timeout=15)
@@ -192,6 +215,12 @@ class Bot:
                     break
                 fl = Planner.flow(obs)
                 if fl == "game_over":
+                    if self.respawn and not (self.deadline and time.time() > self.deadline - 10):
+                        again = self._restart(obs)
+                        if again is not None:
+                            obs = again
+                            self._track(obs)
+                            continue
                     self.state = "out"
                     self.out_at = time.time()
                     self._event("out", "%s is OUT at level %d with %d points" % (

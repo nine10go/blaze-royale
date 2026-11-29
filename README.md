@@ -123,6 +123,8 @@ python3 royale.py --production --minutes 10 --cap 3                 # dev: Hunte
 python3 royale.py --production --bots 2 --offset 4 --minutes 10     # another machine: Explorer, Trickster
 ```
 
+A bot that loses all its lives starts a new run in the same seat, so every seat stays busy for the
+whole heat and its best run is what counts (`--no-respawn` turns this off).
 Bots back off and retry when the server answers 429, and the leaderboard's watch link opens the
 live spectate page.
 
