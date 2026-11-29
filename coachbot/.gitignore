@@ -2,3 +2,5 @@ logs/
 coach/
 state/run.json
 __pycache__/
+coach*.log
+state/map_*.json
