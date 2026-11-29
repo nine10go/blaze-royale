@@ -32,7 +32,7 @@ class MCPClient:
         body = json.dumps(payload).encode()
         headers = {"Content-Type": "application/json",
                    "Accept": "application/json, text/event-stream",
-                   "MCP-Protocol-Version": "2025-06-18"}
+                   "MCP-Protocol-Version": "2025-03-26"}
         if self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
         if self.token:
@@ -40,19 +40,27 @@ class MCPClient:
         path = self.url.path or "/"
         if self.url.query:
             path += "?" + self.url.query
-        for attempt in range(3):
+        tries = 6
+        for attempt in range(tries):
             try:
                 if self.conn is None:
                     self._connect()
                 self.conn.request("POST", path, body=body, headers=headers)
                 resp = self.conn.getresponse()
                 raw = resp.read()
-                break
             except (http.client.HTTPException, OSError):
                 self.conn = None
-                if attempt == 2:
+                if attempt == tries - 1:
                     raise
-                time.sleep(0.2)
+                time.sleep(min(0.2 * 2 ** attempt, 3))
+                continue
+            # retry transient server errors (502/503/504 from the proxy, etc.)
+            if resp.status >= 500 and attempt < tries - 1:
+                print(f"mcp: HTTP {resp.status}, retrying ({attempt + 1}/{tries - 1})", flush=True)
+                self.conn = None
+                time.sleep(min(0.2 * 2 ** attempt, 3))
+                continue
+            break
         sid = resp.getheader("Mcp-Session-Id")
         if sid:
             self.session_id = sid
@@ -90,7 +98,7 @@ class MCPClient:
     def initialize(self):
         self.session_id = None
         res = self._post({"jsonrpc": "2.0", "id": self._id(), "method": "initialize",
-                          "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                          "params": {"protocolVersion": "2025-03-26", "capabilities": {},
                                      "clientInfo": {"name": "blaze-bot", "version": VERSION}}})
         self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}, expect_reply=False)
         return res

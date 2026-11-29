@@ -276,6 +276,9 @@ else:
         seq.append([dname, int(min(2000, max(60, sp * (ncell - 1) - 40))), ncell])
         if cur == path[-1]:
             break
+    if not seq and len(path) < 2:
+        # already on the target cell: nudge one cell in the last direction instead of crashing
+        seq = [[(run.get("last") or {}).get("dir") or "up", 100, 1]]
     if not seq:
         d0 = (path[1][0] - path[0][0], path[1][1] - path[0][1])
         d0 = tuple((v > 1) * -1 + (v < -1) * 1 + (v if abs(v) <= 1 else 0) for v in d0)
