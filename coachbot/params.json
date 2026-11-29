@@ -1,1 +1,25 @@
-{"explore_dir": {"3": [1, 0.3]}, "explore_w": 1.5, "seq_danger": 3, "max_cells_danger": 5}
+{
+ "explore_dir": {
+  "3": [
+   -1,
+   0.5
+  ],
+  "9": [
+   -1,
+   0.0
+  ]
+ },
+ "explore_w": 2,
+ "seq_danger": 3,
+ "max_cells_danger": 2,
+ "death_w": 17,
+ "fear_r": 6,
+ "kill_r": 4,
+ "line_r": 6,
+ "line_w": 11,
+ "max_cells": 2,
+ "first_move_only": 1,
+ "trail_w": 6,
+ "max_cells_inv": 8,
+ "fear_w": 10
+}
