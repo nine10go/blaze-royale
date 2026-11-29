@@ -188,7 +188,8 @@ class Royale:
         self.current = []
         for i, names in enumerate(groups):
             bots = [Bot(n, self.arenas[i].url, ember_factory=factory, period=self.args.period,
-                        on_event=self.on_event, deadline=deadline, pacer=self.arenas[i].pacer) for n in names]
+                        on_event=self.on_event, deadline=deadline, pacer=self.arenas[i].pacer,
+                        respawn=self.args.respawn) for n in names]
             self.current.append((self.arenas[i], bots))
         self.on_event("royale", "heat", "%s begins: %s" % (label, ", ".join(sum(groups, []))))
         self.phase = "heat"
@@ -216,7 +217,7 @@ class Royale:
                 self.points[b.name] += pts
                 rows.append({"place": place + 1, "name": b.name, "persona": b.persona, "level": p["best"]["level"],
                              "score": p["best"]["score"], "out": p["state"] == "out", "points": pts,
-                             "ember_calls": p["ember_calls"], "moves": p["moves"]})
+                             "ember_calls": p["ember_calls"], "moves": p["moves"], "runs": p["runs"]})
             result.append(rows)
             self.on_event("royale", "heat_end", "%s, arena %d winner: %s (level %d, %d points)" % (
                 label, arena.idx + 1, rows[0]["name"], rows[0]["level"], rows[0]["score"]))
@@ -335,6 +336,8 @@ def main():
     ap.add_argument("--ember-timeout", type=float, default=8.0)
     ap.add_argument("--comment-every", type=float, default=12.0)
     ap.add_argument("--no-commentator", action="store_true")
+    ap.add_argument("--no-respawn", dest="respawn", action="store_false",
+                    help="a bot that loses all its lives sits out the rest of the heat (default: it starts a new run)")
     ap.add_argument("--no-ember", action="store_true", help="rules-only bots (no API calls)")
     ap.add_argument("--port", type=int, default=8099, help="leaderboard port")
     ap.add_argument("--no-serve", dest="serve", action="store_false")
