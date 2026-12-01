@@ -103,6 +103,11 @@ class MCPClient:
         res = self._post({"jsonrpc": "2.0", "id": self._id(), "method": "tools/list", "params": {}})
         return [t["name"] for t in res.get("tools", [])]
 
+    def tool_schemas(self):
+        """Map each tool name to its input schema, to see which arguments a server accepts."""
+        res = self._post({"jsonrpc": "2.0", "id": self._id(), "method": "tools/list", "params": {}})
+        return {t["name"]: t.get("inputSchema") or {} for t in res.get("tools", [])}
+
     def call(self, tool, args):
         payload = {"jsonrpc": "2.0", "id": self._id(), "method": "tools/call",
                    "params": {"name": tool, "arguments": args}}

@@ -60,6 +60,11 @@ for well under a dollar. Ember does three jobs here:
   Blaze's limit for agents), then the best go through to a 6-bot final. Ranking: level, then
   score, then who survived longer.
 - **Commentator**: every ~12 s Ember turns the latest events into a line of play-by-play.
+- **In-game chat**: on a Blaze server with chat (production has it), each bot posts its latest
+  line to the game's public chat with its next move (at most one a second), and Ember hears what
+  other players say. A human who names a bot or whispers to it gets an answer at once, in
+  character. Lines from players outside the tournament show in the leaderboard's feed.
+  `--no-chat` turns it off; servers without chat are detected and skipped.
 - **Hard spending cap** (`ember.py`): every call reserves its worst-case cost before it is sent
   and is refused if it would cross the cap. Spend is kept in `spend.json`, shared by all runs,
   so the cap holds across tournaments. Default $6, and nothing can raise it above $9.
