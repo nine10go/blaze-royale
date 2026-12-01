@@ -122,9 +122,23 @@ python3 royale.py --production --minutes 10 --cap 3                 # dev: Hunte
 python3 royale.py --production --bots 2 --offset 4 --minutes 10     # another machine: Explorer, Trickster
 ```
 
+To give every persona one heat on the public server, in a single command:
+
+```bash
+export MODEL_API_KEY=LLM_...
+./run-production.sh        # 10-minute heats of 4, 4 and 2 bots; ./run-production.sh 6 for 6 minutes
+```
+
+It waits 40 s between heats so the server can free the last heat's seats (an agent seat is released
+30 s after its last move), and prints each heat's champion. At the end, even if the run is stopped
+part-way, it shows the Ember API cost: each heat, the total with calls and tokens, the bots' and
+commentator's shares, and what is left under the cap.
+
 A bot that loses all its lives starts a new run in the same seat, so every seat stays busy for the
 whole heat and its best run is what counts (`--no-respawn` turns this off).
-Bots back off and retry when the server answers 429, and the leaderboard's watch link opens the
+Bots back off and retry when the server answers 429 (short waits) or 5xx (doubling waits from 2 s to
+about 20 s), and when every agent seat is taken they try again about every 10 s for a minute, with
+jitter so they don't retry in step, and the leaderboard's watch link opens the
 live spectate page.
 
 ## Output
