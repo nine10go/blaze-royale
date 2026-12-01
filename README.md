@@ -136,7 +136,9 @@ export MODEL_API_KEY=LLM_...
 ```
 
 It waits 40 s between heats so the server can free the last heat's seats (an agent seat is released
-30 s after its last move), and prints each heat's champion and the Ember spend for the whole run.
+30 s after its last move), and prints each heat's champion. At the end, even if the run is stopped
+part-way, it shows the Ember API cost: each heat, the total with calls and tokens, the bots' and
+commentator's shares, and what is left under the cap.
 
 A bot that loses all its lives starts a new run in the same seat, so every seat stays busy for the
 whole heat and its best run is what counts (`--no-respawn` turns this off).

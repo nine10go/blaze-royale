@@ -15,16 +15,57 @@ MINUTES="${1:-10}"
 shift || true
 SEATS=4   # bots per heat from one address on the public server
 GAP=40    # seconds between heats; the server frees an idle agent seat after 30 s
+CAP=3     # hard Ember spending cap in dollars, for everything in this folder
 
 if [ -z "${MODEL_API_KEY:-}" ]; then
   echo "Set MODEL_API_KEY first (export MODEL_API_KEY=...)." >&2
   exit 1
 fi
 
-spent() { python3 -c 'import json; print(json.load(open("spend.json")).get("spent", 0))' 2>/dev/null || echo 0; }
+# Ember API cost, read from the spend ledger (spend.json) that every run in this folder shares.
+# A snapshot before the first heat and after each one gives the cost of each heat and of the run.
+SNAP_DIR=$(mktemp -d)
+snap() { cp spend.json "$SNAP_DIR/$1.json" 2>/dev/null || echo '{}' > "$SNAP_DIR/$1.json"; }
+HEATS=()
+
+cost_report() {
+  snap end
+  python3 - "$SNAP_DIR" "${HEATS[@]+"${HEATS[@]}"}" <<'PY'
+import json, os, sys
+snap_dir, heats = sys.argv[1], sys.argv[2:]
+def load(name):
+    try:
+        return json.load(open(os.path.join(snap_dir, name + ".json")))
+    except (OSError, ValueError):
+        return {}
+def diff(a, b, key):
+    return b.get(key, 0) - a.get(key, 0)
+start, end = load("start"), load("end")
+print()
+print("Ember API cost")
+prev = start
+for i, names in enumerate(heats, 1):
+    cur = load("heat%d" % i) or end
+    print("  heat %d  $%.4f  %5d calls   %s" % (i, diff(prev, cur, "spent"), diff(prev, cur, "calls"), names))
+    prev = cur
+cost, calls = diff(start, end, "spent"), diff(start, end, "calls")
+tin, tout = diff(start, end, "in"), diff(start, end, "out")
+role = lambda d, r: d.get("by_role", {}).get(r, {}).get("spent", 0)
+comm = role(end, "commentator") - role(start, "commentator")
+print("  -----")
+print("  total   $%.4f  %5d calls   %d input + %d output tokens" % (cost, calls, tin, tout))
+print("          bots $%.4f, commentator $%.4f" % (cost - comm, comm))
+cap = float(os.environ.get("CAP", 3))
+print("  ledger  $%.4f spent in this folder so far; $%.4f left under the $%.2f cap" % (
+    end.get("spent", 0), max(0.0, cap - end.get("spent", 0)), cap))
+PY
+  rm -rf "$SNAP_DIR"
+}
+export CAP
+trap cost_report EXIT  # also on an error or Ctrl-C part-way through
 
 TOTAL=$(python3 -c 'import personas; print(len(personas.PERSONAS))')
-START=$(spent)
+snap start
 offset=0
 heat=1
 while [ "$offset" -lt "$TOTAL" ]; do
@@ -35,10 +76,10 @@ while [ "$offset" -lt "$TOTAL" ]; do
   fi
   names=$(python3 -c "import royale; print(', '.join(royale.roster($offset + $bots)[$offset:]))")
   echo "=== heat $heat: $names (${MINUTES} min)"
-  python3 royale.py --production --offset "$offset" --bots "$bots" --minutes "$MINUTES" --cap 3 "$@" \
+  HEATS+=("$names")  # listed in the cost report even if the run is stopped during this heat
+  python3 royale.py --production --offset "$offset" --bots "$bots" --minutes "$MINUTES" --cap "$CAP" "$@" \
     | grep -E "^(Champion|Results|leaderboard)" || true
+  snap "heat$heat"
   offset=$(( offset + bots ))
   heat=$(( heat + 1 ))
 done
-
-python3 -c "print('Ember spend for this run: \$%.4f' % ($(spent) - $START))"
