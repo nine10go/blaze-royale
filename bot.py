@@ -10,7 +10,7 @@ intent (or its persona's default).
 On servers with in-game chat, the bot posts its latest line to the game's public chat with its next
 move, and the strategist hears what other players say (and whisper to it) and can answer.
 """
-import json, threading, time, traceback
+import json, random, threading, time, traceback
 
 import mcp_client
 from ember import CapReached, EmberError, extract_json
@@ -32,6 +32,35 @@ INTENT_HELP = ("exit=go for the exit, gems=collect gems, drops=gems but braver, 
 
 
 CHAT_GAP = 1.0  # seconds between our chat lines; the server allows a burst of 5, then one per 0.7 s
+
+
+# Retries against a shared server. Each kind backs off on its own clock, with jitter so the bots in
+# one world don't retry in step:
+#   throttled  HTTP 429: this address went over the request limit; short waits
+#   server     HTTP 5xx: the server or its proxy is down for a moment; doubling waits from 2 s to about 20 s
+#   seats      every agent seat is taken, often by our own bots from the heat that just ended (the server
+#              frees a seat 30 s after its last input); one try every ~10 s for about a minute
+RETRY_LIMIT = {"throttled": 6, "server": 5, "seats": 6}
+
+
+def retry_kind(err):
+    if "HTTP 429" in err:
+        return "throttled"
+    if any("HTTP %d" % c in err for c in (500, 502, 503, 504)):
+        return "server"
+    if "seats are full" in err:
+        return "seats"
+    return None
+
+
+def retry_wait(kind, attempt):
+    if kind == "throttled":
+        base = 0.4 * (attempt + 1)
+    elif kind == "server":
+        base = min(20.0, 2.0 * 2 ** attempt)
+    else:
+        base = 10.0
+    return base * random.uniform(0.8, 1.25)
 
 
 class ChatLog:
@@ -208,6 +237,10 @@ class Bot:
             who = str(c.get("from") or "Player %s" % c.get("from_slot"))
             if who.lower() == self.name.lower():
                 continue
+            # a line posted before we joined (often by the last heat's bots) is old news: skip it.
+            # observe only shows chat once the seat is ours, so this goes by the line's age.
+            if self.started and time.time() - c.get("age_ms", 0) / 1000.0 < self.started:
+                continue
             text = " ".join(str(c.get("text", "")).split())[:200]
             private = bool(c.get("private"))
             self.heard.append('%s%s: "%s"' % (who, " (whispered to you)" if private else "", text))
@@ -229,17 +262,27 @@ class Bot:
             self.outbox = None
             self.last_said = time.time()
             self.chat_sent += 1
-        for attempt in range(6):
+        tries = {"throttled": 0, "server": 0, "seats": 0}
+        while True:
             if self.pacer:
                 self.pacer.wait()
             try:
                 return self.client.call(tool, a)
             except mcp_client.MCPError as e:
-                # a shared server (production) answers 429 when this address goes over its limits
-                if "HTTP 429" not in str(e) or attempt == 5 or self.stop.is_set():
+                kind = retry_kind(str(e))
+                if kind is None or tries[kind] >= RETRY_LIMIT[kind] or self.stop.is_set():
                     raise
-                self.throttled += 1
-                time.sleep(0.4 * (attempt + 1))
+                wait = retry_wait(kind, tries[kind])
+                if self.deadline and time.time() + wait > self.deadline:
+                    raise
+                tries[kind] += 1
+                if kind == "throttled":
+                    self.throttled += 1
+                else:
+                    self.error = "%s, retrying in %.0f s: %s" % (kind, wait, str(e)[:80])
+                if self.stop.wait(wait):
+                    raise
+                self.error = None
 
     def _restart(self, obs):
         """After a game over, start a fresh run in the same seat. The best run is what counts."""
@@ -270,13 +313,14 @@ class Bot:
                 except mcp_client.MCPError:
                     self.chat = False
             obs = None
-            for attempt in range(20):
+            for attempt in range(3):  # _call already retries with its own waits; this only covers other errors
                 try:
                     obs = self._call("observe")
                     break
                 except mcp_client.MCPError as e:
                     self.error = str(e)[:120]
-                    time.sleep(1.0)
+                    if self.stop.wait(5.0):
+                        break
             if obs is None:
                 self.state = "no_seat"
                 return
