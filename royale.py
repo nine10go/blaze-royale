@@ -20,7 +20,7 @@ from functools import partial
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from bot import Bot, Pacer  # noqa: E402
+from bot import Bot, ChatLog, Pacer  # noqa: E402
 from ember import CapReached, DEFAULT_CAP, Ember, EmberError, HARD_CEILING, Ledger  # noqa: E402
 from personas import PERSONAS, roster  # noqa: E402
 
@@ -140,7 +140,7 @@ class Royale:
         while not self.stop.wait(self.args.comment_every):
             with self.lock:
                 evs, self.pending = self.pending, []
-            evs = [e for e in evs if e["kind"] in ("level", "life", "out", "say", "intent", "cap")]
+            evs = [e for e in evs if e["kind"] in ("level", "life", "out", "say", "chat", "intent", "cap")]
             if not evs or self.phase != "heat":
                 continue
             top = self.standings_live()[:3]
@@ -187,9 +187,10 @@ class Royale:
         factory = self.ember if self.use_ember else None
         self.current = []
         for i, names in enumerate(groups):
+            chat_log = ChatLog(names)
             bots = [Bot(n, self.arenas[i].url, ember_factory=factory, period=self.args.period,
                         on_event=self.on_event, deadline=deadline, pacer=self.arenas[i].pacer,
-                        respawn=self.args.respawn) for n in names]
+                        respawn=self.args.respawn, chat=self.args.chat, chat_log=chat_log) for n in names]
             self.current.append((self.arenas[i], bots))
         self.on_event("royale", "heat", "%s begins: %s" % (label, ", ".join(sum(groups, []))))
         self.phase = "heat"
@@ -338,6 +339,9 @@ def main():
     ap.add_argument("--no-commentator", action="store_true")
     ap.add_argument("--no-respawn", dest="respawn", action="store_false",
                     help="a bot that loses all its lives sits out the rest of the heat (default: it starts a new run)")
+    ap.add_argument("--no-chat", dest="chat", action="store_false",
+                    help="keep the bots' lines off the game's chat, and don't let them read it "
+                         "(default: on, if the server has chat)")
     ap.add_argument("--no-ember", action="store_true", help="rules-only bots (no API calls)")
     ap.add_argument("--port", type=int, default=8099, help="leaderboard port")
     ap.add_argument("--no-serve", dest="serve", action="store_false")

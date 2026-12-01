@@ -6,6 +6,9 @@ Two threads per bot:
     short summary of the bot's situation and answers with an intent and a line in character.
 If Ember is slow, failing, or the spending cap is reached, the bot keeps playing on its last
 intent (or its persona's default).
+
+On servers with in-game chat, the bot posts its latest line to the game's public chat with its next
+move, and the strategist hears what other players say (and whisper to it) and can answer.
 """
 import json, threading, time, traceback
 
@@ -20,12 +23,34 @@ use the exits (from level 6 strictly; earlier levels the exit opens as you lead)
 contact; orange enemies chase. Every player leaves a burning trail: a rival's trail hurts you, yours
 hurts them. 3 lives; lose them all and you are out. Walking without gems slowly costs score."""
 
+CHAT_HELP = ("\nYour \"say\" line is posted in the game's public chat, which human players read too. "
+             "If someone talks to you, answer them by name, in character, and keep it friendly trash talk.")
+
 INTENT_HELP = ("exit=go for the exit, gems=collect gems, drops=gems but braver, explore=find unknown ground, "
                "hunt=get close to the nearest rival so they hit your trail, safe=keep far from enemies and rivals, "
                "shadow=follow the score leader at a distance")
 
 
-def summarize(obs, me, last_intent, events):
+CHAT_GAP = 1.0  # seconds between our chat lines; the server allows a burst of 5, then one per 0.7 s
+
+
+class ChatLog:
+    """Shared by the bots in one world, so a chat line every bot reads is reported only once."""
+
+    def __init__(self, bot_names=()):
+        self.bots = {n.lower() for n in bot_names}
+        self.seen = set()
+        self.lock = threading.Lock()
+
+    def first(self, line_id):
+        with self.lock:
+            if line_id in self.seen:
+                return False
+            self.seen.add(line_id)
+            return True
+
+
+def summarize(obs, me, last_intent, events, heard=()):
     vis = obs.get("visible") or {}
     pos = obs.get("position") or {}
     en = vis.get("enemies") or []
@@ -50,6 +75,8 @@ def summarize(obs, me, last_intent, events):
     ]
     if events:
         lines.append("Since last time: %s." % "; ".join(events[-5:]))
+    if heard:
+        lines.append("Chat you heard (newest last): %s" % " | ".join(heard[-6:]))
     cells = (obs.get("viewport") or {}).get("cells", "")
     if cells:
         lines.append("View (20 wide, @ is you, # wall, letters are fire trails):\n" +
@@ -76,7 +103,8 @@ class Pacer:
 
 class Bot:
     def __init__(self, name, mcp_url, ember_factory=None, model="muse-ember-1.0", harness="blaze-royale",
-                 period=4.0, on_event=None, deadline=None, slot=None, pacer=None, respawn=False):
+                 period=4.0, on_event=None, deadline=None, slot=None, pacer=None, respawn=False,
+                 chat=True, chat_log=None):
         self.name = name
         self.pacer = pacer
         self.persona = persona_of(name)
@@ -112,6 +140,14 @@ class Bot:
         self.ember_lat = []
         self.moves = 0
         self.error = None
+        self.chat = chat            # turned off at join if the server's move tool has no `say`
+        self.chat_log = chat_log or ChatLog([name])
+        self.outbox = None          # our next chat line, sent with the next move
+        self.last_said = 0.0
+        self.chat_sent = 0
+        self.chat_errors = 0
+        self.heard = []             # recent lines from other players, for the strategist
+        self.heard_ids = set()
 
     # --------------------------------------------------------------- public
     def public(self):
@@ -122,7 +158,8 @@ class Bot:
                 "out_at": self.out_at, "started": self.started, "moves": self.moves,
                 "ember_calls": self.ember_calls, "ember_fail": self.ember_fail,
                 "ember_ms": int(1000 * sorted(self.ember_lat)[len(self.ember_lat) // 2]) if self.ember_lat else None,
-                "slot": self.slot, "error": self.error, "throttled": self.throttled, "runs": self.runs}
+                "slot": self.slot, "error": self.error, "throttled": self.throttled, "runs": self.runs,
+                "chat": self.chat, "chat_sent": self.chat_sent, "chat_errors": self.chat_errors}
 
     def start(self):
         self.t_move = threading.Thread(target=self._mover, name=self.name + "-mover", daemon=True)
@@ -156,11 +193,42 @@ class Bot:
             self._event("life", "%s lost a life (%d left) on level %d" % (self.name, lives, lv), lives=lives)
             self.wake.set()
         self.level_seen, self.lives_seen = lv, lives
+        self._hear(obs)
+
+    def _hear(self, obs):
+        """Pick up new chat lines from other players. A human talking to us wakes the strategist."""
+        if obs.get("chat_error"):
+            self.chat_errors += 1
+        lines = obs.get("chat") or []
+        for c in lines:
+            cid = c.get("id")
+            if cid is None or cid in self.heard_ids:
+                continue
+            self.heard_ids.add(cid)
+            who = str(c.get("from") or "Player %s" % c.get("from_slot"))
+            if who.lower() == self.name.lower():
+                continue
+            text = " ".join(str(c.get("text", "")).split())[:200]
+            private = bool(c.get("private"))
+            self.heard.append('%s%s: "%s"' % (who, " (whispered to you)" if private else "", text))
+            self.heard = self.heard[-8:]
+            if who.lower() not in self.chat_log.bots and self.chat_log.first((private, self.name if private else "", cid)):
+                self.on_event(who, "chat", '%s "%s"' % ("whispers to " + self.name if private else "says", text),
+                              human=not c.get("agent"))
+            if not c.get("agent") and (private or self.name.lower() in text.lower()):
+                self.wake.set()
+        if lines:  # the server sends only its newest lines, so an id that has left the window never returns
+            self.heard_ids &= {c.get("id") for c in lines}
 
     # --------------------------------------------------------------- mover
     def _call(self, tool, **kw):
         a = dict(self.ident)
         a.update(kw)
+        if self.chat and self.outbox and tool in ("move", "game_action") and time.time() - self.last_said >= CHAT_GAP:
+            a["say"] = self.outbox[:200]
+            self.outbox = None
+            self.last_said = time.time()
+            self.chat_sent += 1
         for attempt in range(6):
             if self.pacer:
                 self.pacer.wait()
@@ -195,6 +263,12 @@ class Bot:
         try:
             self.client = mcp_client.MCPClient(self.mcp_url, timeout=15)
             self.client.initialize()
+            if self.chat:
+                try:
+                    move = self.client.tool_schemas().get("move") or {}
+                    self.chat = "say" in (move.get("properties") or {})
+                except mcp_client.MCPError:
+                    self.chat = False
             obs = None
             for attempt in range(20):
                 try:
@@ -258,16 +332,20 @@ class Bot:
         except EmberError as e:
             self.error = str(e)
             return
-        system = ("%s\n\n%s\n\nEach turn you get your situation. Reply with ONE JSON object only:\n"
-                  '{"intent": "<one of: %s>", "say": "<at most 12 words, in character>"}\n'
-                  "Intents: %s." % (self.spec["voice"], RULES, "|".join(INTENTS), INTENT_HELP))
+        system = None
         while not self.stop.is_set():
             self.wake.wait(self.period)
             self.wake.clear()
             if self.stop.is_set() or not self.obs or Planner.flow(self.obs) not in (None, "wait"):
                 continue
-            user = summarize(self.obs, self.name, self.intent, self.events)
+            # built once the mover has joined, so it knows whether this server has chat
+            system = system or ("%s\n\n%s\n\nEach turn you get your situation. Reply with ONE JSON object only:\n"
+                  '{"intent": "<one of: %s>", "say": "<at most 12 words, in character>"}\n'
+                  "Intents: %s.%s" % (self.spec["voice"], RULES, "|".join(INTENTS), INTENT_HELP,
+                                      CHAT_HELP if self.chat else ""))
+            user = summarize(self.obs, self.name, self.intent, self.events, self.heard if self.chat else ())
             self.events = []
+            self.heard = []
             try:
                 text, info = ember.chat([{"role": "system", "content": system},
                                          {"role": "user", "content": user}], role="bot", max_tokens=400)
@@ -294,4 +372,5 @@ class Bot:
             say = str(d.get("say", "")).strip()
             if say:
                 self.say = say[:90]
+                self.outbox = self.say
                 self.on_event(self.name, "say", say[:90])
