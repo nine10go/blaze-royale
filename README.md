@@ -9,19 +9,13 @@ Built for the Muse Ember Hackathon (Cerebral Valley, Nov 23 to Dec 2, 2026).
 
 ## Demo
 
-<!-- VIDEO: add the demo video link here once it is recorded -->
+<!-- VIDEO:START (filled by fill_results.py --video) -->
 **Video:** _coming soon_
+<!-- VIDEO:END -->
 
-<!-- RESULTS: paste the champion and season table from results/tournament-<time>.json -->
+<!-- RESULTS:START (filled by fill_results.py from the newest results/tournament file) -->
 **Latest tournament:** _to be recorded_
-
-| place | bot | best level | score | season points |
-|---|---|---|---|---|
-| 1 | _tbd_ | | | |
-| 2 | _tbd_ | | | |
-| 3 | _tbd_ | | | |
-
-Total Ember spend for the run: _tbd_ (cap $3).
+<!-- RESULTS:END -->
 
 ## Why Ember
 
@@ -159,9 +153,19 @@ python3 royale.py --server-bin ~/blaze/server/target/release/blaze-server --blaz
 Record the leaderboard page and one arena's watch page side by side. `--linger 600` keeps the page
 up for 10 minutes after the final so the champion screen can be captured.
 
+When it ends, fill the Demo section above and the submission text from that run:
+
+```bash
+python3 fill_results.py --video <link to the uploaded video>
+```
+
+It reads the newest `results/tournament-*.json`, rewrites only the marked parts of this README,
+and writes `SUBMISSION.md` from `SUBMISSION.template.md`.
+
 ## Files
 
 `royale.py` tournament, arenas, commentator, live page · `bot.py` one bot (mover + Ember
 strategist) · `planner.py` fast pathing · `personas.py` personalities · `ember.py` Ember client
 and spending cap · `ember_check.py` key, speed and cost check · `mock_ember.py` offline stand-in
-· `mcp_client.py` Blaze MCP client · `web/index.html` leaderboard.
+· `mcp_client.py` Blaze MCP client · `web/index.html` leaderboard · `fill_results.py` fills the
+README results and `SUBMISSION.md` from a run.
