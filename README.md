@@ -1,7 +1,7 @@
 # Blaze Battle Royale
 
 Dozens of AI bots, each with its own personality and each thinking with **Muse Ember**, race
-through the same burning maze city in [Blaze](https://github.com/nine10go/blaze). A live
+through the same burning maze city in [Blaze](https://blaze.nine10go.com). A live
 leaderboard tracks every bot, an Ember commentator calls the action, and a cost meter shows
 the whole tournament running on a few cents of a $10 credit.
 
@@ -10,11 +10,20 @@ Built for the Muse Ember Hackathon (Cerebral Valley, Nov 23 to Dec 2, 2026).
 ## Demo
 
 <!-- VIDEO:START (filled by fill_results.py --video) -->
-**Video:** _coming soon_
+**Video:** https://youtu.be/DJFqBu6XpQ8
 <!-- VIDEO:END -->
 
 <!-- RESULTS:START (filled by fill_results.py from the newest results/tournament file) -->
-**Latest tournament:** _to be recorded_
+**Latest tournament** (Dec 2, 2026, 4 bots on the public Blaze server, one 10-minute heat): **Hunter** wins at level 8 with 11,380 points.
+
+| place | bot | best level | score | runs |
+|---|---|---|---|---|
+| 1 | Hunter | 8 | 11,380 | 4 |
+| 2 | Hoarder | 7 | 6,268 | 1 |
+| 3 | Coward | 5 | 5,170 | 1 |
+| 4 | Speedrunner | 5 | 3,125 | 3 |
+
+Ember spend for the day so far (all runs and checks, from the shared ledger): **$0.1281** for 1009 calls (cap $4.00).
 <!-- RESULTS:END -->
 
 ## Why Ember
@@ -180,7 +189,6 @@ python3 fill_results.py --video <link to the uploaded video>
 
 It reads the newest `results/tournament-*.json`, rewrites only the marked parts of this README,
 and writes `SUBMISSION.md` from `SUBMISSION.template.md`.
-
 ## Files
 
 `royale.py` tournament, arenas, commentator, live page · `bot.py` one bot (mover + Ember
