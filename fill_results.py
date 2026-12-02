@@ -39,6 +39,9 @@ def summary(d):
     return {"rows": rows, "when": when, "where": where, "bots": bots, "heats": len(heats),
             "minutes": args.get("minutes"), "champ": champ, "spent": spend.get("spent", 0.0),
             "calls": spend.get("calls", 0), "cap": spend.get("cap", args.get("cap")),
+            "tin": spend.get("in", spend.get("tokens_in", 0)),
+            "tout": spend.get("out", spend.get("tokens_out", 0)),
+            "by_role": spend.get("by_role") or {},
             "points": dict(d.get("season_points") or [])}
 
 
@@ -56,6 +59,19 @@ def results_md(s):
             "for %d calls (cap $%.2f).\n" % (
                 s["when"], s["bots"], s["where"], heats, s["champ"]["name"], s["champ"]["level"],
                 format(s["champ"]["score"], ","), head + body, s["spent"], s["calls"], s["cap"]))
+
+
+def usage_md(s):
+    roles = sorted(s["by_role"].items(), key=lambda kv: -kv[1].get("calls", 0))
+    split = ", ".join("%s %d calls ($%.4f)" % (name, r.get("calls", 0), r.get("spent", 0.0))
+                      for name, r in roles)
+    line = ("From the project's spend ledger: **%d Ember calls** to `muse-ember-1.0` for **$%.4f** in "
+            "total, with %s input and %s output tokens, over every run and check during the hackathon."
+            % (s["calls"], s["spent"], format(s["tin"], ","), format(s["tout"], ",")))
+    if split:
+        line += " By role: %s." % split
+    line += " The spending cap in code was $%.2f, under a hard ceiling of $9." % s["cap"]
+    return line
 
 
 def replace(text, tag, new):
@@ -84,7 +100,7 @@ def main():
                 "one %g-minute heat" % s["minutes"] if s["heats"] == 1 else "%d heats" % s["heats"],
                 s["champ"]["name"], s["champ"]["level"], s["calls"], s["spent"]))
     tpl = open(os.path.join(HERE, "SUBMISSION.template.md")).read()
-    sub = tpl.replace("{RESULTS_SENTENCE}", sentence).replace("{VIDEO}", a.video or "(add the video link)")
+    sub = tpl.replace("{RESULTS_SENTENCE}", sentence).replace("{USAGE}", usage_md(s)).replace("{VIDEO}", a.video or "(add the video link)")
     open(os.path.join(HERE, "SUBMISSION.md"), "w").write(sub)
     print("README.md and SUBMISSION.md filled from %s" % os.path.relpath(path, HERE))
     print("Champion: %s, level %d; Ember $%.4f for %d calls" % (

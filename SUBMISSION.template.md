@@ -38,6 +38,34 @@ taunts, the commentary and the Ember spend.
   affordable. A hard spending cap in code reserves each call's worst-case cost before sending
   it, so a run can never go past its budget.
 
+## Muse Ember usage proof
+
+{USAGE}
+
+Every Ember call goes through `ember.py`, which reads the token counts from each response's
+usage block, prices them at Ember's published rates and adds them to `spend.json`, the spend
+ledger every run shares. Attach that file, or a screenshot of it, as the project's own record.
+A screenshot of the Meta Model API usage or billing page for the hackathon days shows the same
+spend from Meta's side.
+
+## Product feedback
+
+What worked well for us:
+- At `minimal` reasoning, Ember answered in about a second for about $0.0001 per decision. That
+  is fast and cheap enough to give every bot in a real-time game its own model call every few
+  seconds, which is the whole idea of this project.
+- The API is OpenAI compatible, so our client is a couple of hundred lines of plain Python standard library.
+- Strict JSON output was reliable at `minimal` once we gave the model room for its reasoning tokens.
+
+What tripped us up:
+- With no effort setting, the model spent the whole token budget on reasoning and returned no
+  answer in all three of our test calls. A lighter default, or a clear error when reasoning uses
+  up `max_tokens`, would have saved us time.
+- `none` isn't accepted as an effort level, so `minimal` is the floor. We'd use a true no-reasoning
+  mode for the many small, latency-bound decisions a game makes.
+- Reasoning tokens count against `max_tokens`, so we had to raise it from 200 to 400 for short
+  JSON answers. A separate cap on reasoning tokens would make cost and latency easier to predict.
+
 ## Built with
 
 Python (standard library only), Muse Ember through the Meta Model API, the Blaze game server
